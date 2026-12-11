@@ -1,4 +1,54 @@
+
+:root {
+  font-family: 'Inter', sans-serif;
+  color: #252923;
+  background-color: #f8f8f4;
+
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  --color-primary: #64765b;
+  --color-primary-dark: #4d6045;
+  --color-background: #f8f8f4;
+  --color-surface: #ffffff;
+  --color-text: #252923;
+  --color-muted: #777d73;
+  --color-border: #e8e9e1;
+
+  --radius-card: 12px;
+  --radius-button: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   min-width: 320px;
+  min-height: 100vh;
+  background-color: var(--color-background);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+img {
+  max-width: 100%;
+  display: block;
 }
