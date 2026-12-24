@@ -30,15 +30,13 @@ const registerValidation = [
     .notEmpty()
     .withMessage("Name is required")
     .isLength({ min: 2, max: 50 })
-    .withMessage("Name must be between 2 and 50 characters")
-    .escape(),
+    .withMessage("Name must be between 2 and 50 characters"),
   body("email")
     .trim()
     .notEmpty()
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Please provide a valid email")
-    .normalizeEmail()
     .toLowerCase(),
   body("password")
     .notEmpty()
@@ -60,7 +58,7 @@ const loginValidation = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Please provide a valid email")
-    .normalizeEmail(),
+    .toLowerCase(),
   body("password").notEmpty().withMessage("Password is required"),
 ];
 
@@ -69,14 +67,18 @@ const updateProfileValidation = [
     .optional()
     .trim()
     .isLength({ min: 2, max: 50 })
-    .withMessage("Name must be between 2 and 50 characters")
-    .escape(),
+    .withMessage("Name must be between 2 and 50 characters"),
   body("bio")
     .optional()
     .trim()
     .isLength({ max: 500 })
     .withMessage("Bio cannot exceed 500 characters"),
-  body("avatar").optional().trim().isURL().withMessage("Avatar must be a valid URL"),
+  body("avatar").optional({ values: "falsy" }).trim().isURL().withMessage("Avatar must be a valid URL"),
+  body("notifications_enabled")
+    .optional()
+    .isBoolean()
+    .withMessage("notifications_enabled must be a boolean")
+    .toBoolean(),
 ];
 
 const changePasswordValidation = [
@@ -101,7 +103,7 @@ const forgotPasswordValidation = [
     .withMessage("Email is required")
     .isEmail()
     .withMessage("Please provide a valid email")
-    .normalizeEmail(),
+    .toLowerCase(),
 ];
 
 const resetPasswordValidation = [

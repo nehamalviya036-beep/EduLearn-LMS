@@ -1,238 +1,210 @@
-const User = require("../models/User");
-const jwt = require("jsonwebtoken");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
+const User = require("../models/User");
 const ApiError = require("../utils/apiError");
 const ApiResponse = require("../utils/apiResponse");
 const asyncHandler = require("../utils/asyncHandler");
 const logger = require("../utils/logger");
 
-// Generate JWT Token
+const TOKEN_COOKIE_NAME = "token";
+
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new ApiError("Authentication is not configured on the server", 500);
+  }
+  return jwt.sign({ id }, secret, {
     expiresIn: process.env.JWT_EXPIRES_IN || "7d",
   });
 };
 
-// Set token in cookie
-const sendTokenCookie = (user, statusCode, res) => {
-  const token = generateToken(user._id);
+const setTokenCookie = (res, token) => {
+  const isProduction = process.env.NODE_ENV === "production";
+  const expiresInMs = parseDuration(process.env.JWT_COOKIE_EXPIRE_DAYS || "7");
 
-  const options = {
-    expires: new Date(
-      Date.now() + (process.env.JWT_COOKIE_EXPIRE || 7) * 24 * 60 * 60 * 1000
-    ),
+  res.cookie(TOKEN_COOKIE_NAME, token, {
+    expires: new Date(Date.now() + expiresInMs),
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
-  };
-
-  res.cookie("token", token, options);
-
-  return token;
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+  });
 };
 
-// Sanitize user data for response
+const clearTokenCookie = (res) => {
+  res.cookie(TOKEN_COOKIE_NAME, "none", {
+    expires: new Date(Date.now() + 10 * 1000),
+    httpOnly: true,
+    path: "/",
+  });
+};
+
+function parseDuration(days) {
+  const numeric = Number(days);
+  const valid = Number.isFinite(numeric) && numeric > 0 ? numeric : 7;
+  return valid * 24 * 60 * 60 * 1000;
+}
+
 const sanitizeUser = (user) => ({
-  id: user._id,
+  id: user._id.toString(),
   name: user.name,
+  full_name: user.name,
   email: user.email,
   role: user.role,
   avatar: user.avatar,
   bio: user.bio,
-  emailVerified: user.emailVerified,
-  createdAt: user.createdAt,
+  notifications_enabled: user.notifications_enabled !== false,
+  email_verified: user.emailVerified,
+  created_at: user.createdAt,
 });
 
-// REGISTER
-exports.register = asyncHandler(async (req, res, next) => {
+exports.register = asyncHandler(async (req, res) => {
   const { name, email, password, role } = req.body;
 
-  const existingUser = await User.findOne({ email: email.toLowerCase() });
-
+  const existingUser = await User.findOne({ email: String(email).toLowerCase() });
   if (existingUser) {
-    return next(ApiError.conflict("Email already registered"));
+    throw ApiError.conflict("An account with this email already exists");
   }
 
   const user = await User.create({
     name,
-    email: email.toLowerCase(),
+    email: String(email).toLowerCase(),
     password,
-    role: role || "student",
+    role: role === "instructor" ? "instructor" : "student",
+    lastLogin: Date.now(),
   });
 
-  const token = sendTokenCookie(user, 201, res);
-
-  user.lastLogin = Date.now();
-  await user.save({ validateBeforeSave: false });
+  const token = generateToken(user._id);
+  setTokenCookie(res, token);
 
   logger.info(`User registered: ${user.email}`);
 
-  res.status(201).json(
-    ApiResponse.created(
-      {
-        user: sanitizeUser(user),
-        token,
-      },
-      "Registration successful"
-    )
-  );
+  res
+    .status(201)
+    .json(ApiResponse.created({ user: sanitizeUser(user), token }, "Registration successful"));
 });
 
-// LOGIN
-exports.login = asyncHandler(async (req, res, next) => {
+exports.login = asyncHandler(async (req, res) => {
   const { email, password } = req.body;
 
-  const user = await User.findByCredentials(email, password);
+  let user;
+  try {
+    user = await User.findByCredentials(email, password);
+  } catch (error) {
+    throw ApiError.tooManyRequests(error.message);
+  }
 
   if (!user) {
-    return next(ApiError.unauthorized("Invalid email or password"));
+    throw ApiError.unauthorized("Invalid email or password");
   }
 
   if (user.lockUntil && user.lockUntil > Date.now()) {
     const waitTime = Math.ceil((user.lockUntil - Date.now()) / 60000);
-    return next(
-      ApiError.tooManyRequests(
-        `Account locked. Try again in ${waitTime} minutes`
-      )
-    );
+    throw ApiError.tooManyRequests(`Account locked. Try again in ${waitTime} minutes`);
   }
 
-  const token = sendTokenCookie(user, 200, res);
+  const token = generateToken(user._id);
+  setTokenCookie(res, token);
 
   user.lastLogin = Date.now();
   await user.save({ validateBeforeSave: false });
 
   logger.info(`User logged in: ${user.email}`);
 
-  res.status(200).json(
-    ApiResponse.success(
-      {
-        user: sanitizeUser(user),
-        token,
-      },
-      "Login successful"
-    )
-  );
+  res.json(ApiResponse.success({ user: sanitizeUser(user), token }, "Login successful"));
 });
 
-// LOGOUT
-exports.logout = asyncHandler(async (req, res, next) => {
-  res.cookie("token", "none", {
-    expires: new Date(Date.now() + 10 * 1000),
-    httpOnly: true,
-  });
-
+exports.logout = asyncHandler(async (req, res) => {
+  clearTokenCookie(res);
   logger.info(`User logged out: ${req.user?.email || "unknown"}`);
-
-  res.status(200).json(ApiResponse.success(null, "Logged out successfully"));
+  res.json(ApiResponse.success(null, "Logged out successfully"));
 });
 
-// GET CURRENT USER
-exports.getMe = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id);
+exports.getMe = asyncHandler(async (req, res) => {
+  res.json(ApiResponse.success({ user: sanitizeUser(req.user) }));
+});
 
-  if (!user) {
-    return next(ApiError.notFound("User not found"));
+exports.updateProfile = asyncHandler(async (req, res) => {
+  const { name, bio, avatar, notifications_enabled } = req.body;
+
+  const updates = {};
+  if (name !== undefined) updates.name = name;
+  if (bio !== undefined) updates.bio = bio;
+  if (avatar !== undefined) updates.avatar = avatar;
+  if (notifications_enabled !== undefined) {
+    updates.notifications_enabled = Boolean(notifications_enabled);
   }
 
-  res.status(200).json(ApiResponse.success({ user: sanitizeUser(user) }));
-});
-
-// UPDATE PROFILE
-exports.updateProfile = asyncHandler(async (req, res, next) => {
-  const { name, bio, avatar } = req.body;
-
-  const fieldsToUpdate = {};
-  if (name) fieldsToUpdate.name = name;
-  if (bio !== undefined) fieldsToUpdate.bio = bio;
-  if (avatar !== undefined) fieldsToUpdate.avatar = avatar;
+  if (Object.keys(updates).length === 0) {
+    throw ApiError.badRequest("No valid fields to update");
+  }
 
   const user = await User.findByIdAndUpdate(
-    req.user.id,
-    { $set: fieldsToUpdate },
+    req.user._id,
+    { $set: updates },
     { new: true, runValidators: true }
   );
 
   if (!user) {
-    return next(ApiError.notFound("User not found"));
+    throw ApiError.notFound("User not found");
   }
 
   logger.info(`Profile updated: ${user.email}`);
 
-  res
-    .status(200)
-    .json(
-      ApiResponse.success({ user: sanitizeUser(user) }, "Profile updated successfully")
-    );
+  res.json(ApiResponse.success({ user: sanitizeUser(user) }, "Profile updated successfully"));
 });
 
-// CHANGE PASSWORD
-exports.changePassword = asyncHandler(async (req, res, next) => {
+exports.changePassword = asyncHandler(async (req, res) => {
   const { currentPassword, newPassword } = req.body;
 
-  const user = await User.findById(req.user.id).select("+password");
+  const user = await User.findById(req.user._id).select("+password");
+  if (!user) {
+    throw ApiError.notFound("User not found");
+  }
 
   const isMatch = await user.comparePassword(currentPassword);
-
   if (!isMatch) {
-    return next(ApiError.unauthorized("Current password is incorrect"));
+    throw ApiError.unauthorized("Current password is incorrect");
   }
 
   user.password = newPassword;
   user.passwordChangedAt = Date.now();
   await user.save();
 
-  const token = sendTokenCookie(user, 200, res);
+  const token = generateToken(user._id);
+  setTokenCookie(res, token);
 
   logger.info(`Password changed: ${user.email}`);
 
-  res
-    .status(200)
-    .json(ApiResponse.success({ token }, "Password changed successfully"));
+  res.json(ApiResponse.success({ token }, "Password changed successfully"));
 });
 
-// FORGOT PASSWORD
-exports.forgotPassword = asyncHandler(async (req, res, next) => {
-  const user = await User.findOne({ email: req.body.email });
-
+exports.forgotPassword = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ email: String(req.body.email).toLowerCase() });
   if (!user) {
-    return next(ApiError.notFound("No user found with that email"));
+    throw ApiError.notFound("No user found with that email");
   }
 
   const resetToken = crypto.randomBytes(20).toString("hex");
 
-  user.passwordResetToken = crypto
-    .createHash("sha256")
-    .update(resetToken)
-    .digest("hex");
+  user.passwordResetToken = crypto.createHash("sha256").update(resetToken).digest("hex");
   user.passwordResetExpires = Date.now() + 60 * 60 * 1000;
-
   await user.save({ validateBeforeSave: false });
-
-  const resetUrl = `${req.protocol}://${req.get(
-    "host"
-  )}/api/auth/reset-password/${resetToken}`;
 
   logger.info(`Password reset requested: ${user.email}`);
 
-  res.status(200).json(
+  res.json(
     ApiResponse.success(
       {
-        message: "Password reset token generated",
         resetToken: process.env.NODE_ENV === "development" ? resetToken : undefined,
-        resetUrl: process.env.NODE_ENV === "development" ? resetUrl : undefined,
       },
-      "Check your email for password reset instructions"
+      "Password reset request received"
     )
   );
 });
 
-// RESET PASSWORD
-exports.resetPassword = asyncHandler(async (req, res, next) => {
-  const hashedToken = crypto
-    .createHash("sha256")
-    .update(req.params.token)
-    .digest("hex");
+exports.resetPassword = asyncHandler(async (req, res) => {
+  const hashedToken = crypto.createHash("sha256").update(req.params.token).digest("hex");
 
   const user = await User.findOne({
     passwordResetToken: hashedToken,
@@ -240,108 +212,71 @@ exports.resetPassword = asyncHandler(async (req, res, next) => {
   });
 
   if (!user) {
-    return next(ApiError.badRequest("Invalid or expired reset token"));
+    throw ApiError.badRequest("Invalid or expired reset token");
   }
 
   user.password = req.body.password;
   user.passwordResetToken = undefined;
   user.passwordResetExpires = undefined;
   user.passwordChangedAt = Date.now();
-
   await user.save();
 
-  const token = sendTokenCookie(user, 200, res);
+  const token = generateToken(user._id);
+  setTokenCookie(res, token);
 
   logger.info(`Password reset completed: ${user.email}`);
 
-  res
-    .status(200)
-    .json(ApiResponse.success({ token }, "Password reset successfully"));
+  res.json(ApiResponse.success({ token }, "Password reset successfully"));
 });
 
-// VERIFY EMAIL
-exports.verifyEmail = asyncHandler(async (req, res, next) => {
-  const hashedToken = crypto
-    .createHash("sha256")
-    .update(req.params.token)
-    .digest("hex");
+exports.verifyEmail = asyncHandler(async (req, res) => {
+  const hashedToken = crypto.createHash("sha256").update(req.params.token).digest("hex");
 
-  const user = await User.findOne({
-    emailVerificationToken: hashedToken,
-  });
-
+  const user = await User.findOne({ emailVerificationToken: hashedToken });
   if (!user) {
-    return next(ApiError.badRequest("Invalid verification token"));
+    throw ApiError.badRequest("Invalid verification token");
   }
 
   user.emailVerified = true;
   user.emailVerificationToken = undefined;
-
   await user.save({ validateBeforeSave: false });
 
-  logger.info(`Email verified: ${user.email}`);
-
-  res
-    .status(200)
-    .json(ApiResponse.success(null, "Email verified successfully"));
+  res.json(ApiResponse.success(null, "Email verified successfully"));
 });
 
-// RESEND VERIFICATION EMAIL
-exports.resendVerification = asyncHandler(async (req, res, next) => {
-  const user = await User.findOne({ email: req.body.email });
-
+exports.resendVerification = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ email: String(req.body.email).toLowerCase() });
   if (!user) {
-    return next(ApiError.notFound("No user found with that email"));
+    throw ApiError.notFound("No user found with that email");
   }
 
   if (user.emailVerified) {
-    return next(ApiError.badRequest("Email already verified"));
+    throw ApiError.badRequest("Email is already verified");
   }
 
   const verificationToken = crypto.randomBytes(20).toString("hex");
-
   user.emailVerificationToken = crypto
     .createHash("sha256")
     .update(verificationToken)
     .digest("hex");
 
   await user.save({ validateBeforeSave: false });
-
-  const verifyUrl = `${req.protocol}://${req.get(
-    "host"
-  )}/api/auth/verify-email/${verificationToken}`;
-
   logger.info(`Verification email resent: ${user.email}`);
 
-  res.status(200).json(
-    ApiResponse.success(
-      {
-        verifyUrl: process.env.NODE_ENV === "development" ? verifyUrl : undefined,
-      },
-      "Verification email sent"
-    )
-  );
+  res.json(ApiResponse.success(null, "Verification request received"));
 });
 
-// DELETE ACCOUNT
-exports.deleteAccount = asyncHandler(async (req, res, next) => {
-  const user = await User.findById(req.user.id);
-
+exports.deleteAccount = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id);
   if (!user) {
-    return next(ApiError.notFound("User not found"));
+    throw ApiError.notFound("User not found");
   }
 
   user.isActive = false;
   await user.save({ validateBeforeSave: false });
+  clearTokenCookie(res);
 
-  res.cookie("token", "none", {
-    expires: new Date(Date.now() + 10 * 1000),
-    httpOnly: true,
-  });
+  logger.info(`Account deactivated: ${user.email}`);
 
-  logger.info(`Account deleted: ${user.email}`);
-
-  res
-    .status(200)
-    .json(ApiResponse.success(null, "Account deactivated successfully"));
+  res.json(ApiResponse.success(null, "Account deactivated successfully"));
 });

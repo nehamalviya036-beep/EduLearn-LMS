@@ -1,146 +1,75 @@
-# 🎓 EduLearn LMS – Interactive Learning Management System
+# EduLearn LMS
 
-**EduLearn LMS** is a full-stack web-based Learning Management System designed to make online education simple, interactive, and accessible.
+EduLearn LMS is a full-stack Learning Management System. Students can sign up,
+manage courses, track progress, submit assignments, earn certificates, and plan
+a weekly study schedule — all backed by a live MongoDB database.
 
-It provides a platform where students can manage courses, track learning progress, submit assignments, view certificates, and organize their study schedules.
+## Features
 
-## 🚀 Features
+- Secure email/password sign-up and login (JWT auth, bcrypt hashing)
+- Interactive dashboard with live learning stats
+- Course management with progress tracking (auto-issues a certificate at 100%)
+- Assignment tracking with Pending / Submitted / Overdue statuses
+- Downloadable completion certificates
+- Weekly study schedule with completion toggles
+- Account settings with editable profile
+- Fully responsive: desktop sidebar collapses to a mobile drawer
 
-- 🔐 User Registration and Login
-- 📊 Interactive Student Dashboard
-- 📚 Course Management
-- 📝 Assignment Management
-- 🏆 Certificate Management
-- 📅 Study Schedule
-- ⚙️ User Settings
-- 🔒 Secure Password Hashing
-- 🔑 JWT-based Authentication
-- 💾 MongoDB Database Integration
+## Tech Stack
 
-## 🛠️ Technologies Used
+- **Frontend:** React 19, Vite, React Router, lucide-react icons
+- **Backend:** Node.js, Express 5, Mongoose, MongoDB
+- Every API route is authenticated and scoped to the signed-in user.
 
-**Frontend**
-- React.js
-- JavaScript
-- HTML5
-- CSS3
-- Vite
-
-**Backend**
-- Node.js
-- Express.js
-- REST APIs
-- JWT Authentication
-- bcrypt.js
-
-**Database**
-- MongoDB
-- Mongoose
-
-**Development Tools**
-- Visual Studio Code
-- Git & GitHub
-- MongoDB Compass
-
-## 📂 Project Structure
+## Project Structure
 
 ```text
-EduLearn-LMS/
-│
-├── frontend/
-│   ├── public/
-│   ├── src/
-│   │   ├── pages/
-│   │   ├── assets/
-│   │   ├── App.jsx
-│   │   ├── App.css
-│   │   └── index.css
-│   └── package.json
-│
-├── backend/
-│   ├── controllers/
-│   ├── models/
-│   ├── routes/
-│   ├── server.js
-│   └── package.json
-│
-├── .gitignore
-└── README.md
+api/index.js          # Vercel serverless entry that serves the Express API
+backend-final/
+  app.js              # Express app (security, routes, error handling)
+  server.js           # Local server entry (listens on PORT, default 5000)
+  config/             # MongoDB connection
+  controllers/        # auth + owner-scoped resource controllers
+  middleware/         # auth (JWT), validation, rate limiting, errors
+  models/             # User, Course, Assignment, Certificate, StudySession
+  routes/             # auth and resource routers
+  utils/              # ApiError, ApiResponse, asyncHandler, logger
+src/
+  components/         # route guards
+  context/            # auth context (session + profile)
+  hooks/              # shared per-user data hook (calls the API)
+  lib/                # fetch wrapper for the API
+  pages/              # Dashboard, Courses, Assignments, Certificates, Schedule, Settings
+vercel.json           # Vercel build, API rewrite and security headers
 ```
 
-## ⚙️ Installation and Setup
+## Environment Variables
 
-### 1. Clone the Repository
+- `MONGODB_URI` — MongoDB connection string
+- `JWT_SECRET` — secret used to sign auth tokens
+- `CORS_ORIGIN` — optional comma-separated list of extra allowed origins
 
-```bash
-git clone https://github.com/nehamalviya036-beep/EduLearn-LMS.git
-```
+In local development these are read from `.env.development.local` at the repo root.
 
-```bash
-cd EduLearn-LMS
-```
+## Development
 
-### 2. Setup Frontend
+Run the API and the Vite dev server together:
 
 ```bash
-cd frontend
 npm install
-npm run dev
+npm run dev:api   # Express API on http://localhost:5000
+npm run dev       # Vite frontend on http://localhost:5173 (proxies /api to the API)
 ```
 
-### 3. Setup Backend
+## Deployment
 
-Open another terminal:
+Deployed with Vercel as a single project:
 
-```bash
-cd backend
-npm install
-```
+- Vite builds the frontend to `dist/`.
+- `api/index.js` exposes the Express app as a serverless function.
+- `vercel.json` rewrites `/api/*` to the function and all other routes to
+  `index.html` for client-side routing.
 
-Create a `.env` file inside the backend folder:
+## Developer
 
-```env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_private_secret
-```
-
-Start the backend:
-
-```bash
-npm run dev
-```
-
-Make sure MongoDB is running and the environment variables are configured.
-
-## 🔗 API Endpoints
-
-| Method | Endpoint | Description |
-|---|---|---|
-| POST | `/api/auth/register` | Register User |
-| POST | `/api/auth/login` | Login User |
-
-## 📸 Project Screenshots
-
-Screenshots of the application will be added here.
-
-- Dashboard
-- Login Page
-- Registration Page
-- Courses Page
-- Assignments Page
-
-## 👩‍💻 Developer
-
-**Neha Malviya**
-
-B.Tech – Computer Science Engineering
-
-- GitHub: https://github.com/nehamalviya036-beep
-- Project Repository: https://github.com/nehamalviya036-beep/EduLearn-LMS
-
----
-
-⭐ If you find this project useful, consider giving it a star!
-
-**Built with ❤️ by Neha Malviya**
+**Neha Malviya** — B.Tech Computer Science Engineering

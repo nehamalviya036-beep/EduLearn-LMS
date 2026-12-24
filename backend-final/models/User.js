@@ -16,10 +16,7 @@ const userSchema = new mongoose.Schema(
       unique: true,
       lowercase: true,
       trim: true,
-      match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
-        "Please provide a valid email",
-      ],
+      match: [/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, "Please provide a valid email"],
     },
     password: {
       type: String,
@@ -40,6 +37,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       maxlength: [500, "Bio cannot exceed 500 characters"],
       default: "",
+    },
+    notifications_enabled: {
+      type: Boolean,
+      default: true,
     },
     isActive: {
       type: Boolean,
@@ -86,22 +87,14 @@ const userSchema = new mongoose.Schema(
 );
 
 // Index for faster queries
-userSchema.index({ email: 1 });
 userSchema.index({ createdAt: -1 });
 
 // Pre-save middleware to hash password
-userSchema.pre("save", async function (next) {
-  if (!this.isModified("password")) {
-    return next();
-  }
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) return;
 
-  try {
-    const salt = await bcrypt.genSalt(12);
-    this.password = await bcrypt.hash(this.password, salt);
-    next();
-  } catch (error) {
-    next(error);
-  }
+  const salt = await bcrypt.genSalt(12);
+  this.password = await bcrypt.hash(this.password, salt);
 });
 
 // Method to compare password
@@ -177,9 +170,8 @@ userSchema.statics.findByCredentials = async function (email, password) {
 };
 
 // Query middleware to filter out inactive users
-userSchema.pre(/^find/, function (next) {
-  this.find({ isActive: { $ne: false } });
-  next();
+userSchema.pre(/^find/, function () {
+  this.where({ isActive: { $ne: false } });
 });
 
 module.exports = mongoose.model("User", userSchema);
